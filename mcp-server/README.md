@@ -59,5 +59,9 @@ interactive prompt. Use it through an MCP client, not directly.
 
 - This server is a **standalone entry point**; the Streamlit app and CLI do not
   depend on it. Deleting this folder does not affect them.
+- Works with both MCP Python SDK lines: `mcp` 1.x (pinned in `requirements.txt`,
+  uses `FastMCP`) and `mcp` 2.x (where `FastMCP` became `MCPServer`).
+- Agent progress logs go to **stderr**, never stdout: over stdio, stdout carries
+  only the MCP protocol, and stray prints would corrupt it.
 - `review_paper` runs the full pipeline, so on the Groq free tier a single call
   can take a while (rate-limit backoff), same as a UI review.
