@@ -11,6 +11,8 @@ import time
 from groq import Groq
 from dotenv import load_dotenv
 
+from .llm_pool import GROQ_DEFAULT_MODEL, extra_body_for, explain_error
+
 load_dotenv()
 
 # Ensure emoji/Unicode in agent logs don't crash on Windows consoles (cp1252).
@@ -32,15 +34,15 @@ class BaseAgent(ABC):
         Args:
             name: Agent name
             role: Agent role description
-            model: LLM model to use (defaults to MODEL_NAME env or llama-3.1-8b-instant)
+            model: LLM model to use (defaults to MODEL_NAME env or GROQ_DEFAULT_MODEL)
             api_key: Groq API key. If not provided, falls back to the GROQ_API_KEY
                      environment variable. On the public app this is supplied per
                      session from the user's pasted key and is never stored.
         """
         self.name = name
         self.role = role
-        self.model = model or os.getenv("MODEL_NAME", "llama-3.1-8b-instant")
-        key = api_key or os.getenv("GROQ_API_KEY")
+        self.model = model or os.getenv("MODEL_NAME") or GROQ_DEFAULT_MODEL
+        key = (api_key or os.getenv("GROQ_API_KEY") or "").strip()
         # Client is None when no key is available; call_llm handles that gracefully.
         self.client = Groq(api_key=key) if key else None
         # Optional multi-provider pool. When set (by the orchestrator/UI), call_llm
@@ -78,7 +80,8 @@ class BaseAgent(ABC):
                     model=self.model,
                     messages=messages,
                     temperature=temperature,
-                    max_tokens=max_tokens
+                    max_tokens=max_tokens,
+                    extra_body=extra_body_for("groq", self.model),
                 )
                 return response.choices[0].message.content
             except Exception as e:
@@ -94,8 +97,8 @@ class BaseAgent(ABC):
                           f"(attempt {attempt + 1}/{max_retries})...")
                     time.sleep(min(wait, 30))
                     continue
-                print(f"Error calling LLM: {e}")
-                return f"Error: {str(e)}"
+                print(f"Error calling LLM ({self.model}): {e}")
+                return f"Error: {explain_error(msg)} [{self.model}]"
     
     @abstractmethod
     def process(self, input_data: Dict[str, Any]) -> Dict[str, Any]:

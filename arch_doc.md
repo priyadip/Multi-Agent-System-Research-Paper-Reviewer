@@ -101,7 +101,8 @@ Every model call (review and Learn) routes through one pool that wraps several
 OpenAI-compatible providers (Groq and NVIDIA NIM):
 
 - **Task-specific routing**: Review, Q&A, and Memory use Groq (fast); Understanding
-  uses NVIDIA `deepseek-v4-pro`; Verification uses NVIDIA `deepseek-v4-flash`.
+  uses NVIDIA `nvidia/nemotron-3-ultra-550b-a55b`; Verification uses NVIDIA
+  `minimaxai/minimax-m3.1-flash`.
 - **Accuracy-first retry**: each provider is retried on transient errors
   (`503`/`404`/`429`/timeout/empty) with exponential backoff before failing over.
 - **Circuit breaker**: only auth/payment errors (`401`/`402`/`403`) are permanent
@@ -265,8 +266,8 @@ pipeline and checks each result:
 
 ## Technology Stack
 
-- **LLMs**: Groq (`llama-3.1-8b-instant` by default) for review and Q&A; optional
-  NVIDIA DeepSeek (`deepseek-v4-pro` / `deepseek-v4-flash`) for the accuracy-critical
+- **LLMs**: Groq (`openai/gpt-oss-120b` by default) for review and Q&A; optional
+  NVIDIA Nemotron 3 Ultra / MiniMax M3.1 Flash for the accuracy-critical
   Learn steps, via the multi-provider pool
 - **Orchestration**: LangGraph
 - **RAG**: sentence-transformers embeddings with a scikit-learn TF-IDF fallback

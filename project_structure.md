@@ -106,10 +106,11 @@ Multi-Agent-System-Research-Paper-Reviewer/
   Falls back to `GROQ_API_KEY` / `MODEL_NAME` env vars for local/CLI use.
 - **Multi-provider pool** (`llm_pool.py`): Groq and NVIDIA (both OpenAI-compatible).
   Each task gets its own pool (see `build_task_pools` in `ui/app.py`): Review/Q&A/Memory
-  on Groq; Understanding on NVIDIA `deepseek-v4-pro` (key 1); Verification on NVIDIA
-  `deepseek-v4-flash` (key 2). Accuracy pools set `attempts_per_provider=8`; the pool
+  on Groq; Understanding on NVIDIA `nvidia/nemotron-3-ultra-550b-a55b` (key 1);
+  Verification on NVIDIA `minimaxai/minimax-m3.1-flash` (key 2). Accuracy pools set `attempts_per_provider=8`; the pool
   retries the primary (NVIDIA) with exponential backoff on transient errors
-  (`503`/`404`/`429`/timeout; only `401/402/403` are permanent → circuit breaker) before
+  (`503`/`404`/`429`/timeout; bad key `401/402/403` and retired/unknown models
+  `410`/`model_not_found` are permanent → circuit breaker) before
   falling back to Groq. Calls are strictly sequential. When a pool is set on an agent,
   `call_llm` routes through it.
 - **Never-forget memory** (`memory_agent.py`): the Learn Q&A keeps a running,

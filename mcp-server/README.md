@@ -18,7 +18,7 @@ valid `GROQ_API_KEY` it just works. You can also pass credentials via the client
 config's `env` block (below), which overrides `.env`.
 
 - `GROQ_API_KEY`: **required** (drives the review pipeline).
-- `MODEL_NAME`: optional (defaults to `llama-3.1-8b-instant`).
+- `MODEL_NAME`: optional (defaults to `openai/gpt-oss-120b`).
 - `NVIDIA_API_KEY`: optional. If set, calls route through the multi-provider
   pool (Groq primary, NVIDIA fallback, with retry) instead of Groq alone.
 

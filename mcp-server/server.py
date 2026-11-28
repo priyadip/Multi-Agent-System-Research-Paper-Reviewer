@@ -44,7 +44,9 @@ def _build_orchestrator() -> Tuple[Optional[PaperReviewOrchestrator], Optional[s
     if nvidia_key:
         try:
             from agents.llm_pool import LLMPool
+            groq_model = os.getenv("MODEL_NAME")
             pool = LLMPool([("groq", groq_key), ("nvidia", nvidia_key)],
+                           model_overrides={"groq": groq_model} if groq_model else None,
                            rotate=False, attempts_per_provider=2)
             return PaperReviewOrchestrator(llm_pool=pool), None
         except Exception as e:  # fall back to plain Groq if the pool can't build

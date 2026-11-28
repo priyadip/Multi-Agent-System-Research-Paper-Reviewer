@@ -10,6 +10,7 @@ import json
 import time
 from datetime import datetime
 import re
+import hashlib
 
 # Add parent directory to path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -20,7 +21,8 @@ from agents.understanding_agent import UnderstandingAgent
 from agents.verification_agent import VerificationAgent
 from agents.memory_agent import MemoryAgent
 from agents.rag_store import PaperRAG
-from agents.llm_pool import LLMPool
+from agents.llm_pool import (LLMPool, GROQ_RECOMMENDED, list_groq_models,
+                             NVIDIA_UNDERSTANDING_MODEL, NVIDIA_VERIFY_MODEL)
 
 # Helper function to convert markdown to HTML
 def markdown_to_html(text):
@@ -1093,8 +1095,8 @@ def get_orchestrator(llm_pool):
 def build_task_pools(groq_key, nvidia_key1, nvidia_key2, groq_model):
     """Route each task to a specific provider/model (accuracy-first, not round-robin):
       - Review + Q&A + Memory -> Groq (fast)
-      - Understanding (stored in RAG) -> NVIDIA key1 + deepseek-v4-pro (retried)
-      - Verification -> NVIDIA key2 + deepseek-v4-flash (retried)
+      - Understanding (stored in RAG) -> NVIDIA key1 + Nemotron 3 Ultra (retried)
+      - Verification -> NVIDIA key2 + MiniMax M3.1 Flash (retried)
     Accuracy tasks retry NVIDIA up to 8x (exponential backoff) before falling back to
     Groq, so a transient 503/404/429 never hard-fails. Missing keys degrade gracefully.
     """
@@ -1109,17 +1111,17 @@ def build_task_pools(groq_key, nvidia_key1, nvidia_key2, groq_model):
     gen_entries = ([("groq", groq_key)] if groq_key else []) + \
                   ([("nvidia", nvidia_key2 or nvidia_key1)]
                    if (nvidia_key2 or nvidia_key1) else [])
-    general = make_pool(gen_entries, "deepseek-ai/deepseek-v4-flash", attempts=2)
+    general = make_pool(gen_entries, NVIDIA_VERIFY_MODEL, attempts=2)
 
-    # Understanding: NVIDIA key1 + deepseek-v4-pro, retried; Groq as final fallback.
+    # Understanding: NVIDIA key1 + Nemotron 3 Ultra, retried; Groq as final fallback.
     und_entries = ([("nvidia", nvidia_key1)] if nvidia_key1 else []) + \
                   ([("groq", groq_key)] if groq_key else [])
-    understanding = make_pool(und_entries, "deepseek-ai/deepseek-v4-pro", attempts=8)
+    understanding = make_pool(und_entries, NVIDIA_UNDERSTANDING_MODEL, attempts=8)
 
-    # Verification: NVIDIA key2 + deepseek-v4-flash, retried; Groq as final fallback.
+    # Verification: NVIDIA key2 + MiniMax M3.1 Flash, retried; Groq as final fallback.
     ver_entries = ([("nvidia", nvidia_key2)] if nvidia_key2 else []) + \
                   ([("groq", groq_key)] if groq_key else [])
-    verify = make_pool(ver_entries, "deepseek-ai/deepseek-v4-flash", attempts=8)
+    verify = make_pool(ver_entries, NVIDIA_VERIFY_MODEL, attempts=8)
 
     return general, understanding, verify
 
@@ -1198,36 +1200,57 @@ st.divider()
 # Sidebar
 with st.sidebar:
     st.markdown(f"<h3 style='color: {colors['accent']};'>🔑 API Keys</h3>", unsafe_allow_html=True)
-    st.caption("**Groq** runs the review & Q&A (fast). Optional **NVIDIA** keys run the accuracy-critical Learn steps on DeepSeek (retried until they respond). Keys are session-only — never stored.")
+    st.caption("**Groq** runs the review & Q&A (fast). Optional **NVIDIA** keys run the accuracy-critical Learn steps on Nemotron / MiniMax (retried until they respond). Keys are session-only — never stored.")
 
+    # .strip(): pasted keys often carry a trailing space/newline -> 401 Invalid API Key.
     groq_key = st.text_input("Groq (review & Q&A)", type="password", placeholder="gsk_…",
-                             key="key_groq")
+                             key="key_groq").strip()
     st.caption("🔗 Get a Groq key: [console.groq.com/keys](https://console.groq.com/keys)")
 
-    nvidia_key1 = st.text_input("NVIDIA key 1 — Understanding (deepseek-v4-pro)",
-                                type="password", placeholder="nvapi-…", key="key_nvidia1")
-    st.caption("🔗 Get a key: [build.nvidia.com/deepseek-ai/deepseek-v4-pro](https://build.nvidia.com/deepseek-ai/deepseek-v4-pro)")
+    # Check the Groq key once per distinct key (session-only; only a hash is kept)
+    # and read which chat models it can reach, so a retired model id can never
+    # break the app again.
+    groq_models, groq_err = None, None
+    if groq_key:
+        digest = hashlib.sha256(groq_key.encode()).hexdigest()
+        cached = st.session_state.get("_groq_check")
+        if not cached or cached[0] != digest:
+            with st.spinner("Checking Groq key…"):
+                cached = (digest, *list_groq_models(groq_key))
+            if not cached[2]:  # cache successes only, so a network blip is retried
+                st.session_state["_groq_check"] = cached
+        _, groq_models, groq_err = cached
+        if groq_err:
+            st.error(f"Groq key problem: {groq_err}")
+        else:
+            st.success("Groq key OK")
 
-    nvidia_key2 = st.text_input("NVIDIA key 2 — Verify (deepseek-v4-flash)",
-                                type="password", placeholder="nvapi-…", key="key_nvidia2")
-    st.caption("🔗 Get a key: [build.nvidia.com · deepseek-v4-flash](https://build.nvidia.com/models?q=deepseek-v4-flash)")
+    nvidia_key1 = st.text_input("NVIDIA key 1 — Understanding (Nemotron 3 Ultra)",
+                                type="password", placeholder="nvapi-…",
+                                key="key_nvidia1").strip()
+    st.caption("🔗 Get a key: [build.nvidia.com · nemotron-3-ultra](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b)")
+
+    nvidia_key2 = st.text_input("NVIDIA key 2 — Verify (MiniMax M3.1 Flash)",
+                                type="password", placeholder="nvapi-…",
+                                key="key_nvidia2").strip()
+    st.caption("🔗 Get a key: [build.nvidia.com · minimax-m3.1-flash](https://build.nvidia.com/minimaxai/minimax-m3.1-flash)")
 
     # At least one key of any kind is required to run.
     provider_keys = [(n, k) for n, k in (
         ("groq", groq_key), ("nvidia1", nvidia_key1), ("nvidia2", nvidia_key2)
     ) if k]
 
-    # Groq model picker — only the two models available on the Groq account.
+    # Groq model picker: the models this key can actually use (live list), or the
+    # recommended list until a key is pasted / if Groq could not be reached.
     # (NVIDIA models are fixed per task and use their own endpoint/keys.)
     st.markdown(f"<h3 style='color: {colors['accent']}; margin-top: 1rem;'>🧠 Groq Model</h3>", unsafe_allow_html=True)
-    MODEL_OPTIONS = {
-        "llama-3.1-8b-instant": "Llama 3.1 8B — fastest (default)",
-        "llama-3.3-70b-versatile": "Llama 3.3 70B — best quality",
-    }
+    model_ids = groq_models or list(GROQ_RECOMMENDED)
+    if st.session_state.get("model_select") not in model_ids:
+        st.session_state["model_select"] = model_ids[0]
     selected_model = st.selectbox(
         "Groq Model",
-        options=list(MODEL_OPTIONS.keys()),
-        format_func=lambda mid: MODEL_OPTIONS[mid],
+        options=model_ids,
+        format_func=lambda mid: GROQ_RECOMMENDED.get(mid, mid),
         label_visibility="collapsed",
         key="model_select",
         help="Model used for the Groq provider. Other providers use their own default model."
@@ -1271,7 +1294,7 @@ with st.sidebar:
     """, unsafe_allow_html=True)
 
 # Build per-task pools (session-only): review/Q&A on Groq, understanding on NVIDIA
-# deepseek-v4-pro, verification on NVIDIA deepseek-v4-flash.
+# Nemotron 3 Ultra, verification on NVIDIA MiniMax M3.1 Flash.
 if provider_keys:
     general_pool, understanding_pool, verify_pool = build_task_pools(
         groq_key, nvidia_key1, nvidia_key2, selected_model)
@@ -1300,7 +1323,7 @@ with arch_col1:
         <div style='font-size: 2rem; margin-bottom: 0.5rem;'>🧠</div>
         <div style='font-weight: 600; color: {colors['accent']}; margin-bottom: 0.5rem;'>LLM Engine</div>
         <div style='font-size: 0.85rem; color: {colors['text_secondary']}; line-height: 1.5;'>
-            Groq Llama-3.1-8b<br/>⚡ 100+ tokens/sec
+            Groq GPT-OSS / Qwen<br/>⚡ 500+ tokens/sec
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -1768,12 +1791,12 @@ if "review_result" in st.session_state:
             # --- Step 1: Build full understanding (RAG + comprehension + verification) ---
             if st.button("🧠 Build full understanding", key="build_understanding_btn", use_container_width=True):
                 with st.spinner("Reading the whole paper, connecting sections, and verifying coverage… "
-                                "Using NVIDIA DeepSeek for accuracy — it retries on busy/rate-limit, "
+                                "Using NVIDIA Nemotron/MiniMax for accuracy — it retries on busy/rate-limit, "
                                 "so this can take a few minutes (falls back to Groq if needed)."):
                     rag = PaperRAG(embed_fn=get_embedder()).build(learn_text)
-                    ua = UnderstandingAgent(); ua.llm_pool = understanding_pool  # NVIDIA deepseek-v4-pro
+                    ua = UnderstandingAgent(); ua.llm_pool = understanding_pool  # NVIDIA Nemotron 3 Ultra
                     understanding = ua.build_understanding(learn_text, learn_title)
-                    va = VerificationAgent(); va.llm_pool = verify_pool          # NVIDIA deepseek-v4-flash
+                    va = VerificationAgent(); va.llm_pool = verify_pool          # NVIDIA MiniMax M3.1 Flash
                     verification = va.verify(
                         understanding.get('part_notes', []),
                         understanding.get('global_understanding', ''),

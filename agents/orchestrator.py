@@ -56,8 +56,8 @@ class PaperReviewOrchestrator:
                      comes from the user's pasted key (per session, not stored).
                      Falls back to the GROQ_API_KEY env var when omitted.
             model:   Groq model id to use for every agent (e.g.
-                     "llama-3.3-70b-versatile"). Falls back to the MODEL_NAME env
-                     var, then to llama-3.1-8b-instant, when omitted.
+                     "openai/gpt-oss-20b"). Falls back to the MODEL_NAME env
+                     var, then to openai/gpt-oss-120b, when omitted.
             llm_pool: optional LLMPool for multi-provider round-robin + failover.
                      When provided it takes precedence over api_key/model.
         """

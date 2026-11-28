@@ -16,8 +16,8 @@ An AI-powered multi-agent system for reviewing academic papers from arXiv. A tea
 - **In-depth analysis**: goes beyond summarization to surface strengths, weaknesses, and concrete suggestions for improvement.
 - **Citation analysis**: counts references in the bibliography and lists in-text citations with the surrounding context.
 - **Learn tab (multi-agent RAG)**: three agents read the *whole* paper: an **Understanding** agent comprehends and connects all sections (map-reduce), a **Verification** agent scores coverage/faithfulness, and a **Tutor** answers follow-up questions grounded in passages retrieved from the entire paper via semantic RAG (with a lexical TF-IDF fallback). Math renders as LaTeX.
-- **Bring your own keys**: Groq runs the review & Q&A (fast); two optional NVIDIA keys run the accuracy-critical Learn steps on DeepSeek. Nothing is stored server-side.
-- **Accuracy-first routing**: Understanding uses NVIDIA `deepseek-v4-pro` (key 1), Verification uses `deepseek-v4-flash` (key 2). These retry with exponential backoff on NVIDIA's transient `503`/`404`/`429` (up to ~8×, since NVIDIA's free tier is ~40 RPM and returns "workers busy") and only fall back to Groq if all retries fail, so a review favours correctness over speed and never hard-fails.
+- **Bring your own keys**: Groq runs the review & Q&A (fast); two optional NVIDIA keys run the accuracy-critical Learn steps on Nemotron / MiniMax. Nothing is stored server-side.
+- **Accuracy-first routing**: Understanding uses NVIDIA `nvidia/nemotron-3-ultra-550b-a55b` (key 1), Verification uses `minimaxai/minimax-m3.1-flash` (key 2). These retry with exponential backoff on NVIDIA's transient `503`/`404`/`429` (up to ~8×, since NVIDIA's free tier is ~40 RPM and returns "workers busy") and only fall back to Groq if all retries fail, so a review favours correctness over speed and never hard-fails.
 - **Automated evaluation**: an end-to-end harness runs a suite of arXiv papers through the full pipeline, checks each review against constraints (max duration, tool-call bounds, required fields) *and* a content sanity check (a "successful" review must not just be API-error text), and reports success rate, a latency distribution, tool-call stats, and a **real per-agent efficiency profile** measured from per-node timing. See [Evaluation](#evaluation).
 
 ## Agents
@@ -46,7 +46,7 @@ An AI-powered multi-agent system for reviewing academic papers from arXiv. A tea
 ## Tech Stack
 
 - **Orchestration:** LangGraph
-- **LLMs:** Groq (`llama-3.1-8b-instant` by default; selectable in the UI) for review & Q&A; optional NVIDIA DeepSeek (`deepseek-v4-pro`/`-flash`) for the accuracy-critical Learn steps, routed via a multi-provider pool (`agents/llm_pool.py`)
+- **LLMs:** Groq (`openai/gpt-oss-120b` by default; the UI lists the models your key can use) for review & Q&A; optional NVIDIA Nemotron 3 Ultra / MiniMax M3.1 Flash for the accuracy-critical Learn steps, routed via a multi-provider pool (`agents/llm_pool.py`)
 - **RAG:** sentence-transformers embeddings with a scikit-learn TF-IDF fallback
 - **UI:** Streamlit (math rendered as LaTeX/KaTeX)
 - **Data:** arXiv API, pypdf
@@ -90,14 +90,14 @@ Create a `.env` file in the project root:
 ```env
 # Required: drives the review pipeline and Learn Q&A
 GROQ_API_KEY="gsk_your_key_here"
-MODEL_NAME=llama-3.1-8b-instant
+MODEL_NAME=openai/gpt-oss-120b
 
-# Optional: accuracy-critical Learn steps on NVIDIA DeepSeek
+# Optional: accuracy-critical Learn steps on NVIDIA Nemotron / MiniMax
 NVIDIA_API_KEY="nvapi_your_key_here"
 ```
 
 > - **Groq (required):** get a free key at the [Groq Console](https://console.groq.com/keys) → **API Keys** → **Create API Key**. It runs the review pipeline and the Learn tab's Q&A.
-> - **NVIDIA (optional):** get a free key at [build.nvidia.com](https://build.nvidia.com). If set, the Learn subsystem routes Understanding to `deepseek-v4-pro` and Verification to `deepseek-v4-flash` (via the multi-provider pool), retrying with backoff and falling back to Groq. Without it, everything runs on Groq. In the UI you can paste **two** NVIDIA keys (one per model) in the sidebar; for local `.env` use, a single `NVIDIA_API_KEY` is enough.
+> - **NVIDIA (optional):** get a free key at [build.nvidia.com](https://build.nvidia.com). If set, the Learn subsystem routes Understanding to `nvidia/nemotron-3-ultra-550b-a55b` and Verification to `minimaxai/minimax-m3.1-flash` (via the multi-provider pool), retrying with backoff and falling back to Groq. Without it, everything runs on Groq. In the UI you can paste **two** NVIDIA keys (one per model) in the sidebar; for local `.env` use, a single `NVIDIA_API_KEY` is enough.
 
 *Note: the hosted Streamlit app does not use `.env`; visitors paste their own key(s) in the sidebar instead.*
 
