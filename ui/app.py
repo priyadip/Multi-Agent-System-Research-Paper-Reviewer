@@ -15,6 +15,27 @@ import hashlib
 # Add parent directory to path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+
+def _drop_stale_agents_modules():
+    """Streamlit Cloud applies a git push without restarting the Python process,
+    and the file watcher is off (.streamlit/config.toml), so modules outside ui/
+    stay cached: the new app.py would import the OLD agents/* code and fail with
+    ImportError on any new name. When any agents/*.py file changed on disk since
+    it was imported, drop the cached agents modules so they re-import fresh."""
+    agents_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agents")
+    try:
+        stamp = tuple(sorted((f, os.path.getmtime(os.path.join(agents_dir, f)))
+                             for f in os.listdir(agents_dir) if f.endswith(".py")))
+    except OSError:
+        return
+    if getattr(sys, "_agents_src_stamp", None) != stamp:
+        for name in [m for m in sys.modules if m == "agents" or m.startswith("agents.")]:
+            del sys.modules[name]
+        sys._agents_src_stamp = stamp  # process-wide, survives reruns
+
+
+_drop_stale_agents_modules()
+
 from agents.orchestrator import PaperReviewOrchestrator
 from agents.learning_agent import LearningAgent
 from agents.understanding_agent import UnderstandingAgent
